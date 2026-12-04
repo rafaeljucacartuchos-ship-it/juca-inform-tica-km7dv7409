@@ -485,7 +485,7 @@ export default function OrdensDeServico() {
       key: 'print',
       label: 'Imprimir PDF (A4)',
       icon: Printer,
-      onClick: () => window.open(`/ordens/${o.id}/print`, '_blank'),
+      onClick: () => window.open(`/ordens/${o.id}/imprimir`, '_blank'),
     },
     {
       key: 'whatsapp',

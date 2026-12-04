@@ -526,7 +526,7 @@ export default function OrcamentosList() {
     const osRec = orc.expand?.id_os
     const custRec = osRec?.expand?.customer || orc.expand?.cliente_id
     const phone = custRec ? getCustomerPhone(custRec) : orc.telefone_cliente_livre
-    const docUrl = `${window.location.origin}/orcamentos/${orc.id}/print`
+    const docUrl = `${window.location.origin}/orcamentos/${orc.id}/imprimir`
 
     return [
       {

@@ -111,10 +111,13 @@ const App = () => {
                     <Route element={<ProtectedRoute />}>
                       <Route element={<PermissionRoute module="ordens" />}>
                         <Route path="/ordens/:id/imprimir" element={<OrdemPrint />} />
+                        <Route path="/ordens/:id/print" element={<OrdemPrint />} />
                         <Route path="/ordens/:id/assinatura" element={<OrdemAssinatura />} />
                       </Route>
                       <Route element={<PermissionRoute module="orcamentos" />}>
                         <Route path="/orcamentos/:id/imprimir" element={<OrcamentoPrint />} />
+                        {/* Compat: links antigos gerados com /print (bug v0.0.4xx) caem no NotFound */}
+                        <Route path="/orcamentos/:id/print" element={<OrcamentoPrint />} />
                       </Route>
                       <Route element={<PermissionRoute module="laudos" />}>
                         <Route path="/laudos/:id/imprimir" element={<LaudoPrint />} />
