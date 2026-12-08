@@ -28,6 +28,9 @@ export function CompanyParamsCard({ parameters, onSave, saving }: CompanyParamsC
   const [substTributaria, setSubstTributaria] = useState(
     String(parameters.subst_tributaria_pct ?? 0),
   )
+  const [icmsEqualizador, setIcmsEqualizador] = useState(
+    String(parameters.icms_equalizador_pct ?? 0),
+  )
   const [despesaFixa, setDespesaFixa] = useState(String(parameters.despesa_fixa_mensal))
   const [faturamento, setFaturamento] = useState(String(parameters.faturamento_medio_mensal))
   const [lucratividade, setLucratividade] = useState(String(parameters.lucratividade_desejada_pct))
@@ -49,6 +52,7 @@ export function CompanyParamsCard({ parameters, onSave, saving }: CompanyParamsC
     setComissao(String(parameters.comissao_pct))
     setIpi(String(parameters.ipi_pct))
     setSubstTributaria(String(parameters.subst_tributaria_pct ?? 0))
+    setIcmsEqualizador(String(parameters.icms_equalizador_pct ?? 0))
     setDespesaFixa(String(parameters.despesa_fixa_mensal))
     setFaturamento(String(parameters.faturamento_medio_mensal))
     setLucratividade(String(parameters.lucratividade_desejada_pct))
@@ -76,6 +80,7 @@ export function CompanyParamsCard({ parameters, onSave, saving }: CompanyParamsC
   const tComissao = parseFloat(comissao.replace(',', '.')) || 0
   const tIpi = parseFloat(ipi.replace(',', '.')) || 0
   const tSubstTributaria = parseFloat(substTributaria.replace(',', '.')) || 0
+  const tIcmsEqualizador = parseFloat(icmsEqualizador.replace(',', '.')) || 0
   const custosVariaveisCalculadosPct = tCartao + tIcms + tImpSaida + tComissao + tIpi
 
   const handleSave = async () => {
@@ -86,6 +91,7 @@ export function CompanyParamsCard({ parameters, onSave, saving }: CompanyParamsC
       icms_pct: tIcms,
       imposto_saida_pct: tImpSaida,
       subst_tributaria_pct: tSubstTributaria,
+      icms_equalizador_pct: tIcmsEqualizador,
       comissao_pct: tComissao,
       ipi_pct: tIpi,
       despesa_fixa_mensal: despFixaNum,
@@ -393,6 +399,31 @@ export function CompanyParamsCard({ parameters, onSave, saving }: CompanyParamsC
                     onChange={(e) => setSubstTributaria(e.target.value)}
                     className="h-8 font-mono text-xs font-bold text-violet-900 bg-violet-50/50 border-violet-200"
                     placeholder="0.0"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[10px] font-bold text-cyan-900 flex items-center justify-between">
+                    <span>ICMS Equalizador %</span>
+                    <TooltipProvider>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <HelpCircle className="h-3 w-3 text-cyan-500 cursor-pointer" />
+                        </TooltipTrigger>
+                        <TooltipContent className="text-xs max-w-xs">
+                          Alíquota de ICMS Equalizador sobre a COMPRA: multiplicador aplicado ao
+                          custo de aquisição antes das divisões (Custo Interno = custo × (1 + %)).
+                          Aceita decimais (ex: 5,00).
+                        </TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                  </Label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    value={icmsEqualizador}
+                    onChange={(e) => setIcmsEqualizador(e.target.value)}
+                    className="h-8 font-mono text-xs font-bold text-cyan-900 bg-cyan-50/50 border-cyan-200"
+                    placeholder="0.00"
                   />
                 </div>
               </div>

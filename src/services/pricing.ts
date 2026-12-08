@@ -22,6 +22,7 @@ export const SETTING_KEYS = {
   IPI_PCT: 'ipi_pct',
   IMPOSTO_SAIDA_PCT: 'imposto_saida_pct',
   SUBST_TRIBUTARIA_PCT: 'subst_tributaria_pct',
+  ICMS_EQUALIZADOR_PCT: 'icms_equalizador_pct',
   DESPESA_FIXA_MENSAL: 'despesa_fixa_mensal',
   FATURAMENTO_MEDIO_MENSAL: 'faturamento_medio_mensal',
   LUCRATIVIDADE_DESEJADA_PCT: 'lucratividade_desejada_pct',
@@ -56,6 +57,7 @@ export const DEFAULT_COMPANY_PARAMS: CompanyPricingParameters = {
   ipi_pct: 0,
   imposto_saida_pct: 4.0,
   subst_tributaria_pct: 0,
+  icms_equalizador_pct: 0,
   despesa_fixa_mensal: 15000,
   faturamento_medio_mensal: 100000,
   lucratividade_desejada_pct: 25.0,
@@ -149,6 +151,10 @@ export async function getCompanyPricingParameters(): Promise<CompanyPricingParam
       map.get(SETTING_KEYS.SUBST_TRIBUTARIA_PCT),
       DEFAULT_COMPANY_PARAMS.subst_tributaria_pct ?? 0,
     )
+    const icms_equalizador_pct = parseNum(
+      map.get(SETTING_KEYS.ICMS_EQUALIZADOR_PCT),
+      DEFAULT_COMPANY_PARAMS.icms_equalizador_pct ?? 0,
+    )
     const despesa_fixa_mensal = parseNum(
       map.get(SETTING_KEYS.DESPESA_FIXA_MENSAL),
       DEFAULT_COMPANY_PARAMS.despesa_fixa_mensal,
@@ -210,6 +216,7 @@ export async function getCompanyPricingParameters(): Promise<CompanyPricingParam
       ipi_pct,
       imposto_saida_pct,
       subst_tributaria_pct,
+      icms_equalizador_pct,
       despesa_fixa_mensal,
       faturamento_medio_mensal,
       lucratividade_desejada_pct,
@@ -303,6 +310,15 @@ export async function updateCompanyPricingParameters(
         SETTING_KEYS.SUBST_TRIBUTARIA_PCT,
         String(params.subst_tributaria_pct),
         'Alíquota de substituição tributária (%) incidente no custo do produto',
+      ),
+    )
+  }
+  if (params.icms_equalizador_pct !== undefined) {
+    updates.push(
+      setSettingValue(
+        SETTING_KEYS.ICMS_EQUALIZADOR_PCT,
+        String(params.icms_equalizador_pct),
+        'Alíquota de ICMS Equalizador (%) sobre a COMPRA — multiplicador do custo de aquisição',
       ),
     )
   }
@@ -527,6 +543,8 @@ export interface PricingCalculationResult {
   custoAdicional2: number
   custoFixoRateado: number // custo_fixo_rateado_unitario (R$/serviço)
   custoAquisicao: number // custo BRL + frete + adicional1 + adicional2 (sem ST)
+  icmsEqualizadorPct: number // Alíquota de ICMS Equalizador sobre a COMPRA (%)
+  custoInterno: number // Custo Interno = custo de aquisição × (1 + icms_equalizador%)
   substTributariaPct: number // Alíquota de ST (%)
   substTributariaValor: number // Valor R$ da Substituição Tributária calculada
   custoTotalProduto: number // Custo Estimado + Frete + Custos Extras + Subst. Tributária (Custo Direto Total de Entrada com ST)
@@ -566,6 +584,7 @@ export interface PricingCalculationResult {
     custoTotalCompleto?: { valor: number; pct: number } // Agrupamento de TODOS os custos do produto exceto Lucro Líquido
     custoDireto: { valor: number; pct: number }
     custoAquisicao?: { valor: number; pct: number } // Mercadoria + frete + extras (sem ST)
+    icmsEqualizador?: { valor: number; pct: number } // Card próprio quando ICMS Equalizador > 0
     substTributaria?: { valor: number; pct: number } // Card próprio quando ST > 0
     custoFixoRateado: { valor: number; pct: number }
     custoFixo: { valor: number; pct: number } // Custo Fixo (%) em R$ e %
@@ -603,6 +622,7 @@ export interface PricingInputData {
   custoAdicional1?: number
   custoAdicional2?: number
   substTributariaPct?: number // Substituição Tributária (%) v0.0.226
+  icmsEqualizadorPct?: number // ICMS Equalizador (%) sobre a COMPRA — multiplicador do custo (v0.0.448)
   custoFixoRateado?: number
   custoFixoPct?: number
   despesaFixaPct: number
@@ -619,8 +639,10 @@ export interface PricingInputData {
  * Nova metodologia de cálculo completa (JUCA INFORMÁTICA):
  *
  * 1. Custo de Aquisição = Custo do produto em R$ + frete + custos adicionais unitários
- * 2. Substituição Tributária (ST) = Custo de Aquisição × (subst_tributaria_pct / 100)
- * 3. Custo Total do Produto = Custo de Aquisição + Substituição Tributária
+ * 2. ICMS Equalizador sobre a COMPRA: Custo Interno = Custo de Aquisição × (1 + icms_equalizador_pct/100)
+ *    (aplicado ANTES das divisões, como multiplicador do custo base)
+ * 2.1 Substituição Tributária (ST) = Custo Interno × (subst_tributaria_pct / 100)
+ * 3. Custo Total do Produto = Custo Interno + Substituição Tributária
  * 4. Custo Direto Total = Custo Total do Produto (inclui ST como componente de custo tributário na entrada)
  * 5. ENCARGOS SOBRE A VENDA = custo_fixo% + despesa_fixa% + custos_variaveis% (cartão, ICMS/Simples,
  *    imposto saída, comissão, IPI, subst. trib.) — a margem NUNCA entra nesta soma
@@ -648,12 +670,21 @@ export function calculateJucaPricing(input: PricingInputData): PricingCalculatio
 
   // Custo de aquisição sem a Substituição Tributária
   const custoAquisicao = Math.round((custoProdutoBRL + frete + adicional1 + adicional2) * 100) / 100
+  // ICMS Equalizador sobre a COMPRA (v0.0.448): multiplicador aplicado ao custo de aquisição
+  // ANTES das duas divisões sequenciais (a fórmula de 2 divisões permanece intacta).
+  // Custo Interno = custo de compra × (1 + icms_equalizador%) — ex: 124,00 × 1,05 = 130,20.
+  const icmsEqualizadorPct = Math.max(0, input.icmsEqualizadorPct || 0)
+  const custoInterno =
+    icmsEqualizadorPct > 0
+      ? Math.round(custoAquisicao * (1 + icmsEqualizadorPct / 100) * 100) / 100
+      : custoAquisicao
   const substTributariaPct = Math.max(0, input.substTributariaPct || 0)
   const substTributariaValor =
-    substTributariaPct > 0 ? Math.round(custoAquisicao * (substTributariaPct / 100) * 100) / 100 : 0
+    substTributariaPct > 0 ? Math.round(custoInterno * (substTributariaPct / 100) * 100) / 100 : 0
+  const icmsEqualizadorValor = Math.round((custoInterno - custoAquisicao) * 100) / 100
 
-  // CUSTO TOTAL DO PRODUTO = Custo Estimado + Frete + Custos Extras + Substituição Tributária calculada
-  const custoTotalProduto = Math.round((custoAquisicao + substTributariaValor) * 100) / 100
+  // CUSTO TOTAL DO PRODUTO = Custo Interno (com ICMS Equalizador) + Substituição Tributária calculada
+  const custoTotalProduto = Math.round((custoInterno + substTributariaValor) * 100) / 100
   // Custo Direto Total usado nos cálculos de markup e preço sugerido
   const custoDiretoTotal = custoTotalProduto
   const custoBaseComRateio = Math.round((custoDiretoTotal + custoFixoRateado) * 100) / 100
@@ -701,6 +732,8 @@ export function calculateJucaPricing(input: PricingInputData): PricingCalculatio
       custoAdicional2: adicional2,
       custoFixoRateado,
       custoAquisicao,
+      icmsEqualizadorPct,
+      custoInterno,
       substTributariaPct,
       substTributariaValor,
       custoTotalProduto,
@@ -733,6 +766,7 @@ export function calculateJucaPricing(input: PricingInputData): PricingCalculatio
         },
         custoDireto: { valor: 0, pct: 0 },
         custoAquisicao: { valor: 0, pct: 0 },
+        icmsEqualizador: { valor: 0, pct: 0 },
         substTributaria: { valor: 0, pct: 0 },
         custoFixoRateado: { valor: 0, pct: 0 },
         custoFixo: { valor: 0, pct: 0 },
@@ -819,6 +853,7 @@ export function calculateJucaPricing(input: PricingInputData): PricingCalculatio
   // Fatias percentuais sobre o preço final gerado (deve somar 100%)
   const custoDiretoPct = salePrice > 0 ? (custoDiretoTotal / salePrice) * 100 : 0
   const custoAquisicaoPct = salePrice > 0 ? (custoAquisicao / salePrice) * 100 : 0
+  const icmsEqualizadorPctDoPreco = salePrice > 0 ? (icmsEqualizadorValor / salePrice) * 100 : 0
   const substTributariaPctDoPreco = salePrice > 0 ? (substTributariaValor / salePrice) * 100 : 0
   const custoFixoRateadoPct = salePrice > 0 ? (custoFixoRateado / salePrice) * 100 : 0
   const custoFixoRealPct = salePrice > 0 ? (custoFixoValor / salePrice) * 100 : 0
@@ -831,6 +866,7 @@ export function calculateJucaPricing(input: PricingInputData): PricingCalculatio
   const totalFatiasPct =
     Math.round(
       ((substTributariaValor > 0 ? custoAquisicaoPct + substTributariaPctDoPreco : custoDiretoPct) +
+        icmsEqualizadorPctDoPreco +
         custoFixoRateadoPct +
         custoFixoRealPct +
         despesaFixaRealPct +
@@ -853,6 +889,8 @@ export function calculateJucaPricing(input: PricingInputData): PricingCalculatio
     custoAdicional2: adicional2,
     custoFixoRateado,
     custoAquisicao,
+    icmsEqualizadorPct,
+    custoInterno,
     substTributariaPct,
     substTributariaValor,
     custoTotalProduto,
@@ -890,6 +928,10 @@ export function calculateJucaPricing(input: PricingInputData): PricingCalculatio
       custoAquisicao: {
         valor: custoAquisicao,
         pct: Math.round(custoAquisicaoPct * 10) / 10,
+      },
+      icmsEqualizador: {
+        valor: icmsEqualizadorValor,
+        pct: Math.round(icmsEqualizadorPctDoPreco * 10) / 10,
       },
       substTributaria: {
         valor: substTributariaValor,

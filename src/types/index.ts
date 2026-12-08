@@ -637,6 +637,7 @@ export interface CompanyPricingParameters {
   ipi_pct: number
   imposto_saida_pct?: number
   subst_tributaria_pct?: number // Substituição Tributária (%) v0.0.226
+  icms_equalizador_pct?: number // ICMS Equalizador (%) sobre a COMPRA — multiplicador do custo (padrão 0)
   despesa_fixa_mensal: number
   faturamento_medio_mensal: number
   lucratividade_desejada_pct: number
