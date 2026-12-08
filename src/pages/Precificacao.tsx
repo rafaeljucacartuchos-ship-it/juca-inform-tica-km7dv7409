@@ -1392,7 +1392,7 @@ export default function Precificacao() {
                           3. Parâmetros de Markup (% sobre Preço de Venda)
                         </h4>
                         <span className="text-[10px] text-slate-500 font-mono">
-                          Markup = 1 ÷ (1 − C.Fixo% − C.Variável% − Lucro%)
+                          Preço = Custo ÷ (1 − Encargos%) ÷ (1 − Lucro%)
                         </span>
                       </div>
 
@@ -1681,6 +1681,34 @@ export default function Precificacao() {
                                     : 'Indefinido'}
                                 </span>
                               </div>
+                              {/* Método "por dentro" (DSoft): duas divisões sequenciais —
+                                  encargos e margem NUNCA são somados num divisor único */}
+                              <div className="pt-1.5 flex items-center justify-between text-xs">
+                                <span className="text-slate-500">
+                                  Encargos s/ Venda (1ª divisão):
+                                </span>
+                                <span className="font-mono text-slate-700">
+                                  {calcResult1?.isPossible
+                                    ? `${calcResult1.encargosSobreVendaPct.toFixed(1)}% → fator ${calcResult1.markupBasePct.toFixed(1)}`
+                                    : '—'}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="text-slate-500">Custo Base Final:</span>
+                                <span className="font-mono text-slate-700">
+                                  {calcResult1?.isPossible
+                                    ? formatCurrencyBRL(calcResult1.custoBaseFinal)
+                                    : '—'}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="text-slate-500">Margem líquida (2ª divisão):</span>
+                                <span className="font-mono text-slate-700">
+                                  {calcResult1?.isPossible
+                                    ? `${calcResult1.lucratividadePct.toFixed(1)}% → fator ${calcResult1.precoAVistaPct.toFixed(1)}`
+                                    : '—'}
+                                </span>
+                              </div>
                             </div>
                           </div>
                         </details>
@@ -1714,7 +1742,7 @@ export default function Precificacao() {
                       {/* Destaque Principal do Preço */}
                       <div className="text-center py-3 bg-emerald-50/60 rounded-xl border border-emerald-100">
                         <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 block mb-1">
-                          Preço Sugerido (Metodologia JUCA)
+                          Preço Sugerido (Encargos por dentro — DSoft)
                         </span>
                         <div className="text-3xl font-extrabold text-emerald-700 font-mono tabular-nums">
                           {formatCurrencyBRL(calcResult1.salePrice)}
@@ -1733,6 +1761,26 @@ export default function Precificacao() {
                         <summary className="cursor-pointer text-sm font-semibold text-slate-700">
                           Ver composição detalhada do preço
                         </summary>
+                        {/* Método "por dentro" (DSoft): Custo Base Final = custo/(1−encargos);
+                            Preço = CBF/(1−margem) — encargos e margem NUNCA num divisor único */}
+                        <div className="mt-3 p-2.5 rounded-lg bg-slate-50 border border-slate-200/70 grid grid-cols-2 gap-2 text-[11px]">
+                          <div>
+                            <span className="text-slate-500 block">1ª divisão — Encargos:</span>
+                            <span className="font-mono font-bold text-slate-800">
+                              {formatCurrencyBRL(calcResult1.custoBaseComRateio)} ÷ (1 −{' '}
+                              {calcResult1.encargosSobreVendaPct.toFixed(1)}%) ={' '}
+                              {formatCurrencyBRL(calcResult1.custoBaseFinal)}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 block">2ª divisão — Margem:</span>
+                            <span className="font-mono font-bold text-slate-800">
+                              {formatCurrencyBRL(calcResult1.custoBaseFinal)} ÷ (1 −{' '}
+                              {calcResult1.lucratividadePct.toFixed(1)}%) ={' '}
+                              {formatCurrencyBRL(calcResult1.salePrice)}
+                            </span>
+                          </div>
+                        </div>
                         <div className="pt-4">
                           <PricingWaterfallCard
                             salePrice={calcResult1.salePrice}

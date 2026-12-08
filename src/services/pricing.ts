@@ -506,8 +506,9 @@ export async function getPricingHistory(limit = 100): Promise<PricingHistory[]> 
  * Interface completa com todas as fatias da metodologia Rafael (JUCA INFORMÁTICA):
  *
  * Custo direto = Custo em R$ (convertido de US$ se aplicável) + Frete + Custos adicionais (embalagem/outros)
- * Markup divisor = 1 ÷ (1 − Despesa fixa % − Custos variáveis % − Lucratividade %)
- * Preço de venda = Custo direto × Markup divisor
+ * Preço de venda: DUAS divisões sequenciais (método "por dentro", DSoft — fórmula Lucro Líquido):
+ * Custo Base Final = custo/(1−encargos); Preço = CBF/(1−margem) — encargos e margem NUNCA
+ * são somados num divisor único.
  *
  * Fatias do preço de venda (soma fecha 100%):
  * 1) Custo Direto (R$ e %)
@@ -545,10 +546,16 @@ export interface PricingCalculationResult {
   custosVariaveisPct: number // soma das variáveis
   lucratividadePct: number // margem de lucro líquido alvo
 
-  // Divisor e Multiplicador de markup
-  markupDivisor: number // 1 / (1 - fixas - variaveis - margem)
-  markupMultiplicador: number // igual ao markupDivisor (ex: 1.96x)
+  // Divisor e Multiplicador de markup (fator real Preço ÷ Custo Base)
+  markupDivisor: number // 1 / ((1 - encargos) * (1 - margem)) — ex: 3.22x
+  markupMultiplicador: number // igual ao markupDivisor (ex: 3.22x)
   markupSobreCustoPct: number // lucro / custoDireto * 100 (para compatibilidade)
+
+  // Estágios da formação do preço (duas divisões sequenciais, método "por dentro" — DSoft)
+  encargosSobreVendaPct: number // encargos_totais% sobre a venda = fixo% + despesa_fixa% + variáveis% (margem NUNCA entra aqui)
+  markupBasePct: number // fator líquido da 1ª divisão = 100 − encargos_totais% (ex: 64,2)
+  custoBaseFinal: number // Custo Base Final (1ª divisão): custo_base_com_rateio / (1 − encargos)
+  precoAVistaPct: number // fator líquido da 2ª divisão = 100 − lucratividade% (ex: 57)
 
   // Resultado
   salePrice: number
@@ -615,8 +622,12 @@ export interface PricingInputData {
  * 2. Substituição Tributária (ST) = Custo de Aquisição × (subst_tributaria_pct / 100)
  * 3. Custo Total do Produto = Custo de Aquisição + Substituição Tributária
  * 4. Custo Direto Total = Custo Total do Produto (inclui ST como componente de custo tributário na entrada)
- * 5. Markup divisor = 1 / (1 - custo_fixo% - despesa_fixa% - custos_variaveis% - lucratividade%)
- * 6. Preço de venda = (Custo Total do Produto + Custo Fixo Rateado) * Markup divisor
+ * 5. ENCARGOS SOBRE A VENDA = custo_fixo% + despesa_fixa% + custos_variaveis% (cartão, ICMS/Simples,
+ *    imposto saída, comissão, IPI, subst. trib.) — a margem NUNCA entra nesta soma
+ * 6. DUAS divisões sequenciais (método "por dentro", DSoft — fórmula Lucro Líquido):
+ *    Custo Base Final = (Custo Total do Produto + Custo Fixo Rateado) / (1 - encargos/100)
+ *    Preço de venda   = Custo Base Final / (1 - lucratividade%/100)
+ *    Encargos e margem NUNCA são somados num divisor único.
  * 7. Todas as fatias fecham 100% do preço de venda: Custo de Aquisição (ou Direto), Subst. Tributária (se > 0), Custo Fixo, Despesa Fixa, Variáveis, Lucro Líquido
  */
 export function calculateJucaPricing(input: PricingInputData): PricingCalculationResult {
@@ -661,15 +672,24 @@ export function calculateJucaPricing(input: PricingInputData): PricingCalculatio
       : Math.round((taxaCartaoPct + icmsPct + impostoSaidaPct + comissaoPct + ipiPct) * 100) / 100
   const lucratividadePct = Math.max(0, input.lucratividadePct || 0)
 
-  // Divisor decimal: 1 - (custo_fixo% + despesa_fixa% + variaveis% + lucratividade%) / 100
-  const somaDeducoesPct = custoFixoPct + despesaFixaPct + custosVariaveisPct + lucratividadePct
-  const divisorDecimal = 1 - somaDeducoesPct / 100
+  // ENCARGOS SOBRE A VENDA (método por dentro, DSoft): fixo% + despesa_fixa% + variáveis%.
+  // A lucratividade/margem NUNCA entra nesta soma — ver fórmula nas duas divisões abaixo.
+  const encargosSobreVendaPct =
+    Math.round((custoFixoPct + despesaFixaPct + custosVariaveisPct) * 100) / 100
 
-  // Quando divisorDecimal <= 0.0001 (markup impossível), ainda assim calculamos o custo consolidado
-  // conhecido até ali (custo direto + rateio fixo, ou custo direto se não houver preço de venda para calcular % de despesas).
-  // Se houver percentual de custos/despesas sobre a base direta ou se o preço não puder ser calculado,
-  // custoTotalCompleto não deve ser zero e deve refletir a base de custo com rateio fixo conhecida.
-  if (divisorDecimal <= 0.0001) {
+  // Fatores líquidos de cada divisão (base 100, como no DSoft)
+  const fatorBasePct = 100 - encargosSobreVendaPct // 1ª divisão: encargos
+  const precoAVistaPct = 100 - lucratividadePct // 2ª divisão: margem
+  const divisorDecimal = fatorBasePct / 100
+  const divisorMargemDecimal = precoAVistaPct / 100
+
+  // Quando algum fator líquido <= 0.0001 (markup impossível — encargos >= 100% ou margem >= 100%),
+  // ainda assim calculamos o custo consolidado conhecido até ali (custo direto + rateio fixo).
+  if (divisorDecimal <= 0.0001 || divisorMargemDecimal <= 0.0001) {
+    const motivo =
+      divisorDecimal <= 0.0001
+        ? `A soma dos encargos sobre a venda — Custo Fixo (${custoFixoPct}%) + Despesa Fixa (${despesaFixaPct}%) + Custos Variáveis (${custosVariaveisPct}%) — é ${encargosSobreVendaPct.toFixed(1)}%, igual ou superior a 100%. Reduza os encargos.`
+        : `A Lucratividade desejada (${lucratividadePct}%) é igual ou superior a 100%. Reduza a margem.`
     const custoConsolidadoAntecipado = custoBaseComRateio
     return {
       custoProdutoBRL,
@@ -697,6 +717,10 @@ export function calculateJucaPricing(input: PricingInputData): PricingCalculatio
       ipiPct,
       custosVariaveisPct,
       lucratividadePct,
+      encargosSobreVendaPct,
+      markupBasePct: fatorBasePct,
+      custoBaseFinal: 0,
+      precoAVistaPct,
       markupDivisor: 0,
       markupMultiplicador: 0,
       markupSobreCustoPct: 0,
@@ -733,30 +757,38 @@ export function calculateJucaPricing(input: PricingInputData): PricingCalculatio
       margemPct: lucratividadePct,
       lucroPctSobrePreco: lucratividadePct,
       isPossible: false,
-      errorMessage: `A soma de Custo Fixo (${custoFixoPct}%) + Despesa Fixa (${despesaFixaPct}%) + Custos Variáveis (${custosVariaveisPct}%) + Lucratividade (${lucratividadePct}%) é ${somaDeducoesPct.toFixed(1)}%, que é igual ou superior a 100%. Reduza as margens ou custos.`,
+      errorMessage: motivo,
     }
   }
 
-  const markupDivisor = 1 / divisorDecimal
-  // O markup incide sobre a base de custo (custo direto + custo fixo rateado)
-  const rawSalePrice = custoBaseComRateio * markupDivisor
+  // DUAS DIVISÕES SEQUENCIAIS (método por dentro, DSoft — fórmula Lucro Líquido):
+  // Custo Base Final = custo/(1−encargos); Preço = CBF/(1−margem) — encargos e margem
+  // NUNCA são somados num divisor único (isso inflava o preço ~3x).
+  const markupDivisor = 1 / (divisorDecimal * divisorMargemDecimal) // fator real Preço ÷ Custo Base
+  // 1ª divisão: encargos sobre a venda absorvem a base de custo
+  const custoBaseFinal = Math.round((custoBaseComRateio / divisorDecimal) * 100) / 100
+  // 2ª divisão: margem líquida desejada sobre o preço final
+  const rawSalePrice = custoBaseFinal / divisorMargemDecimal
   const salePrice = Math.round(rawSalePrice * 100) / 100
 
-  // Cálculo das fatias em R$
-  const custoFixoValor = Math.round(salePrice * (custoFixoPct / 100) * 100) / 100
-  const despesaFixaValor = Math.round(salePrice * (despesaFixaPct / 100) * 100) / 100
-  const cartaoValor = Math.round(salePrice * (taxaCartaoPct / 100) * 100) / 100
-  const icmsValor = Math.round(salePrice * (icmsPct / 100) * 100) / 100
-  const impostoSaidaValor = Math.round(salePrice * (impostoSaidaPct / 100) * 100) / 100
-  const comissaoValor = Math.round(salePrice * (comissaoPct / 100) * 100) / 100
-  const ipiValor = Math.round(salePrice * (ipiPct / 100) * 100) / 100
+  // Cálculo das fatias em R$ — no método "por dentro" (DSoft), os encargos incidem sobre
+  // o Custo Base Final (base da 1ª divisão), e o lucro é margem% do preço final.
+  const baseEncargos = custoBaseFinal
+  const custoFixoValor = Math.round(baseEncargos * (custoFixoPct / 100) * 100) / 100
+  const despesaFixaValor = Math.round(baseEncargos * (despesaFixaPct / 100) * 100) / 100
+  const cartaoValor = Math.round(baseEncargos * (taxaCartaoPct / 100) * 100) / 100
+  const icmsValor = Math.round(baseEncargos * (icmsPct / 100) * 100) / 100
+  const impostoSaidaValor = Math.round(baseEncargos * (impostoSaidaPct / 100) * 100) / 100
+  const comissaoValor = Math.round(baseEncargos * (comissaoPct / 100) * 100) / 100
+  const ipiValor = Math.round(baseEncargos * (ipiPct / 100) * 100) / 100
   const custosVariaveisValor =
     input.custosVariaveisPctOverride !== undefined
-      ? Math.round(salePrice * (custosVariaveisPct / 100) * 100) / 100
+      ? Math.round(baseEncargos * (custosVariaveisPct / 100) * 100) / 100
       : Math.round((cartaoValor + icmsValor + impostoSaidaValor + comissaoValor + ipiValor) * 100) /
         100
 
-  // Lucro R$ = Preço - custo direto - custo fixo rateado - custo fixo% - despesa fixa% - variáveis%
+  // Lucro R$ = margem líquida sobre o preço final (método "por dentro", DSoft):
+  // a soma das fatias abaixo fecha o preço: custo direto + rateio + encargos + lucro = salePrice
   const lucroUnitario =
     Math.round(
       (salePrice -
@@ -836,6 +868,10 @@ export function calculateJucaPricing(input: PricingInputData): PricingCalculatio
     ipiPct,
     custosVariaveisPct,
     lucratividadePct,
+    encargosSobreVendaPct,
+    markupBasePct: Math.round(fatorBasePct * 10) / 10,
+    custoBaseFinal,
+    precoAVistaPct: Math.round(precoAVistaPct * 10) / 10,
     markupDivisor: Math.round(markupDivisor * 1000) / 1000,
     markupMultiplicador: Math.round(markupDivisor * 100) / 100,
     markupSobreCustoPct,

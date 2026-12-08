@@ -421,28 +421,35 @@ export function CompanyParamsCard({ parameters, onSave, saving }: CompanyParamsC
 
               <div className="p-2 rounded bg-slate-50 border border-slate-200/70 text-[11px] space-y-1">
                 <div className="flex justify-between text-slate-600">
-                  <span>Dedução Total:</span>
+                  <span>Encargos s/ Venda (sem margem):</span>
                   <span className="font-mono font-bold text-slate-800">
                     {(
                       tCustoFixoPct +
                       despesaFixaCalculadaPct +
-                      custosVariaveisCalculadosPct +
-                      (parseFloat(lucratividade) || 0)
+                      custosVariaveisCalculadosPct
                     ).toFixed(1)}
                     %
+                  </span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>Lucratividade (2ª divisão):</span>
+                  <span className="font-mono font-bold text-emerald-700">
+                    {(parseFloat(lucratividade) || 0).toFixed(1)}%
                   </span>
                 </div>
                 <div className="flex justify-between text-slate-600">
                   <span>Markup Divisor Base:</span>
                   <span className="font-mono font-bold text-indigo-700">
                     {(() => {
-                      const soma =
-                        tCustoFixoPct +
-                        despesaFixaCalculadaPct +
-                        custosVariaveisCalculadosPct +
-                        (parseFloat(lucratividade) || 0)
-                      const div = 1 - soma / 100
-                      return div > 0 ? `${(1 / div).toFixed(2)}×` : '—'
+                      // Método "por dentro" (DSoft): duas divisões sequenciais —
+                      // Custo Base Final = custo/(1−encargos); Preço = CBF/(1−margem).
+                      // Encargos e margem NUNCA são somados num divisor único.
+                      const enc =
+                        tCustoFixoPct + despesaFixaCalculadaPct + custosVariaveisCalculadosPct
+                      const margem = parseFloat(lucratividade) || 0
+                      const f1 = 1 - enc / 100
+                      const f2 = 1 - margem / 100
+                      return f1 > 0 && f2 > 0 ? `${(1 / (f1 * f2)).toFixed(2)}×` : '—'
                     })()}
                   </span>
                 </div>
