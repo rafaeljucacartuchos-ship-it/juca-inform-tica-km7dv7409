@@ -1433,7 +1433,7 @@ export default function Precificacao() {
                                   </Label>
                                   <Input
                                     type="number"
-                                    step="0.1"
+                                    step="0.01"
                                     value={custoFixoPct1}
                                     onChange={(e) => setCustoFixoPct1(e.target.value)}
                                     className="h-8 font-mono text-xs font-bold text-sky-800 bg-sky-50/50 border-sky-200"

@@ -12,6 +12,8 @@ interface PricingWaterfallProps {
   substTributariaValor?: number
   substTributariaPct?: number
   substTributariaPctInput?: number
+  icmsEqualizadorPct?: number
+  custoInterno?: number
   custoFixoRateado?: number
   custoFixoRateadoPct?: number
   custoFixoPct?: number
@@ -44,6 +46,8 @@ export function PricingWaterfallCard({
   substTributariaValor = 0,
   substTributariaPct = 0,
   substTributariaPctInput = 0,
+  icmsEqualizadorPct = 0,
+  custoInterno = 0,
   custoFixoRateado = 0,
   custoFixoRateadoPct = 0,
   custoFixoPct = 0,
@@ -59,6 +63,13 @@ export function PricingWaterfallCard({
   detalheVariaveis,
 }: PricingWaterfallProps) {
   const temSubstTributaria = substTributariaValor > 0
+  const temIcmsEqualizador = icmsEqualizadorPct > 0
+  // ICMS Equalizador: multiplicador sobre o custo de aquisição (Custo Interno = custo × (1 + pct%))
+  const custoBaseIcmsEq = temSubstTributaria ? custoAquisicao : custoDiretoTotal
+  const icmsEqValor = Math.max(0, custoInterno - custoBaseIcmsEq)
+  const icmsEqBarPct =
+    salePrice > 0 ? Math.max(0, Math.min(100, (icmsEqValor / salePrice) * 100)) : 0
+  const icmsEqPctDoPreco = Math.round(icmsEqBarPct * 10) / 10
   // Quando há Substituição Tributária > 0, o custo de aquisição é exibido separado da ST
   const cPct = temSubstTributaria
     ? Math.max(0, Math.min(100, custoAquisicaoPct))
@@ -193,6 +204,13 @@ export function PricingWaterfallCard({
                 : `Custo Direto: ${formatCurrencyBRL(custoDiretoTotal)} (${custoDiretoPct.toFixed(1)}%)`
             }
           />
+          {temIcmsEqualizador && (
+            <div
+              style={{ width: `${icmsEqBarPct}%` }}
+              className="bg-orange-500 hover:bg-orange-600 transition-all relative group cursor-pointer"
+              title={`ICMS Equalizador (${icmsEqualizadorPct}%): ${formatCurrencyBRL(custoBaseIcmsEq)} × ${(1 + icmsEqualizadorPct / 100).toFixed(4)} → ${formatCurrencyBRL(custoInterno)} (${icmsEqPctDoPreco.toFixed(1)}%)`}
+            />
+          )}
           {temSubstTributaria && (
             <div
               style={{ width: `${stBarPct}%` }}
@@ -234,19 +252,18 @@ export function PricingWaterfallCard({
 
       {/* Fatias Detalhadas tipo Cascata */}
       <div
-        className={`grid gap-2 pt-1 text-xs ${
-          temSubstTributaria
-            ? temRateioFixo && temCustoFixoPct
-              ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-7'
-              : temRateioFixo || temCustoFixoPct
-                ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'
-                : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5'
-            : temRateioFixo && temCustoFixoPct
-              ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'
-              : temRateioFixo || temCustoFixoPct
-                ? 'grid-cols-2 sm:grid-cols-5'
-                : 'grid-cols-2 sm:grid-cols-4'
-        }`}
+        className={`grid gap-2 pt-1 text-xs ${(() => {
+          const fatias =
+            4 +
+            (temIcmsEqualizador ? 1 : 0) +
+            (temSubstTributaria ? 1 : 0) +
+            (temRateioFixo ? 1 : 0) +
+            (temCustoFixoPct ? 1 : 0)
+          if (fatias >= 7) return 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-7'
+          if (fatias === 6) return 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'
+          if (fatias === 5) return 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5'
+          return 'grid-cols-2 sm:grid-cols-4'
+        })()}`}
       >
         {/* Fatia 1: Custo Direto (ou Custo de Aquisição quando ST > 0) */}
         <div className="p-2.5 rounded-lg bg-amber-50/70 border border-amber-200 flex flex-col justify-between">
@@ -268,6 +285,32 @@ export function PricingWaterfallCard({
             </div>
           </div>
         </div>
+
+        {/* Fatia 1.1: ICMS Equalizador (multiplicador do custo — só aparece quando % > 0) */}
+        {temIcmsEqualizador && (
+          <div className="p-2.5 rounded-lg bg-orange-50/80 border border-orange-200 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center gap-1.5 mb-1">
+                <span className="h-2 w-2 rounded-full bg-orange-500 shrink-0" />
+                <span className="text-[11px] font-bold text-orange-900">
+                  ICMS Equalizador ({icmsEqualizadorPct}%)
+                </span>
+              </div>
+              <p className="text-[10px] text-orange-700">
+                {formatCurrencyBRL(custoBaseIcmsEq)} × {(1 + icmsEqualizadorPct / 100).toFixed(2)} →{' '}
+                {formatCurrencyBRL(custoInterno)}
+              </p>
+            </div>
+            <div className="mt-2 pt-1.5 border-t border-orange-200/60">
+              <div className="font-mono font-bold text-orange-950 text-xs">
+                {formatCurrencyBRL(custoInterno)}
+              </div>
+              <div className="text-[10px] font-mono text-orange-800 font-semibold">
+                Custo Interno (× {icmsEqPctDoPreco.toFixed(1)}% do preço)
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Fatia 1.2: Substituição Tributária (card próprio com cor diferenciada roxa/violeta quando > 0) */}
         {temSubstTributaria && (
