@@ -630,6 +630,7 @@ export default function Precificacao() {
       custoAdicional1: add1,
       custoAdicional2: add2,
       substTributariaPct: stPct,
+      icmsEqualizadorPct: companyParams.icms_equalizador_pct,
       custoFixoRateado: 0,
       custoFixoPct: cfPct,
       despesaFixaPct: 0,
@@ -661,6 +662,7 @@ export default function Precificacao() {
     marginInput1,
     cotacaoDolarAtiva,
     companyParams.custo_fixo_rateado_unitario,
+    companyParams.icms_equalizador_pct,
   ])
 
   // -------------------------------------------------------------
@@ -690,6 +692,7 @@ export default function Precificacao() {
       custoAdicional1: add1,
       custoAdicional2: add2,
       substTributariaPct: stPct,
+      icmsEqualizadorPct: companyParams.icms_equalizador_pct,
       custoFixoRateado: 0,
       custoFixoPct: cfPct,
       despesaFixaPct: 0,
@@ -721,6 +724,7 @@ export default function Precificacao() {
     marginInput2,
     cotacaoDolarAtiva,
     companyParams.custo_fixo_rateado_unitario,
+    companyParams.icms_equalizador_pct,
   ])
 
   // -------------------------------------------------------------
@@ -750,6 +754,7 @@ export default function Precificacao() {
       custoAdicional1: add1,
       custoAdicional2: add2,
       substTributariaPct: stPct,
+      icmsEqualizadorPct: companyParams.icms_equalizador_pct,
       custoFixoRateado: 0,
       custoFixoPct: cfPct,
       despesaFixaPct: 0,
@@ -781,6 +786,7 @@ export default function Precificacao() {
     marginInput3,
     cotacaoDolarAtiva,
     companyParams.custo_fixo_rateado_unitario,
+    companyParams.icms_equalizador_pct,
   ])
 
   // -------------------------------------------------------------
@@ -1764,6 +1770,19 @@ export default function Precificacao() {
                         {/* Método "por dentro" (DSoft): Custo Base Final = custo/(1−encargos);
                             Preço = CBF/(1−margem) — encargos e margem NUNCA num divisor único */}
                         <div className="mt-3 p-2.5 rounded-lg bg-slate-50 border border-slate-200/70 grid grid-cols-2 gap-2 text-[11px]">
+                          {calcResult1.icmsEqualizadorPct > 0 && (
+                            <div className="col-span-2">
+                              <span className="text-slate-500 block">
+                                Custo Interno — ICMS Equalizador ({calcResult1.icmsEqualizadorPct}
+                                %):
+                              </span>
+                              <span className="font-mono font-bold text-cyan-800">
+                                {formatCurrencyBRL(calcResult1.custoAquisicao)} × (1 +{' '}
+                                {calcResult1.icmsEqualizadorPct}%) ={' '}
+                                {formatCurrencyBRL(calcResult1.custoInterno)}
+                              </span>
+                            </div>
+                          )}
                           <div>
                             <span className="text-slate-500 block">1ª divisão — Encargos:</span>
                             <span className="font-mono font-bold text-slate-800">
@@ -1793,6 +1812,8 @@ export default function Precificacao() {
                             substTributariaValor={calcResult1.fatias.substTributaria?.valor}
                             substTributariaPct={calcResult1.fatias.substTributaria?.pct}
                             substTributariaPctInput={calcResult1.substTributariaPct}
+                            icmsEqualizadorPct={calcResult1.icmsEqualizadorPct}
+                            custoInterno={calcResult1.custoInterno}
                             custoFixoRateado={calcResult1.custoFixoRateado}
                             custoFixoRateadoPct={calcResult1.fatias.custoFixoRateado?.pct}
                             custoFixoPct={calcResult1.custoFixoPct}
