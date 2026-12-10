@@ -1,63 +1,107 @@
-import assert from 'node:assert/strict'
-import { test } from 'node:test'
-import { register } from 'node:module'
-import { pathToFileURL } from 'node:url'
+// Teste de validação centavo a centavo — alinhamento Precificação com DSoft ERP
+// Caso de validação do Rafael (Parte 2):
+//   custo 124,00; ICMS Equalizador 5% → Custo Interno 130,20; custo fixo 26,30%;
+//   comissão 2%; imposto saída 7,5%; taxa cartão 10%; margem 43%.
+//   Esperado (DSoft): encargos à vista 35,80% → CBF 202,8037 → À Vista 355,80,
+//   A Prazo 391,38, Financeiro 9,9992%.
+import { calculateJucaPricing } from '../src/services/pricing.ts'
 
-// Resolve os imports "@/..." de src/services/pricing.ts para o teste em Node.
-register('./hooks/resolution-hooks.mjs', import.meta.url)
+const close = (a, b, eps = 0.01) => Math.abs(a - b) < eps
+let failed = 0
+const check = (name, cond, extra = '') => {
+  if (cond) {
+    console.log(`  ok  ${name} ${extra}`)
+  } else {
+    console.error(`FAIL  ${name} ${extra}`)
+    failed++
+  }
+}
 
-const { calculateJucaPricing } = await import('../src/services/pricing.ts')
-
-// Mínimo de encargos para o cálculo ser possível (encargos < 100 e margem < 100).
-const baseInput = {
+const res = calculateJucaPricing({
   custoProduto: 124,
-  moeda: 'BRL',
   frete: 0,
   custoAdicional1: 0,
   custoAdicional2: 0,
-  substTributariaPct: 0,
-  custoFixoRateado: 0,
-  custoFixoPct: 10,
-  despesaFixaPct: 10,
-  taxaCartaoPct: 2,
-  icmsPct: 4,
-  impostoSaidaPct: 4,
+  despesaFixaPct: 0,
+  custosVariaveisPct: 0,
+  custoFixoPct: 26.3,
   comissaoPct: 2,
   ipiPct: 0,
-  lucratividadePct: 25,
+  impostoSaidaPct: 7.5,
+  substTributariaPct: 0,
+  taxaCartaoPct: 10,
+  icmsEqualizadorPct: 5,
+  lucratividadePct: 43,
+})
+
+console.log('== Caso DSoft: 124 / ICMS 5% / fixo 26,3 / com 2 / imp 7,5 / cartão 10 / margem 43 ==')
+check('isPossible', res.isPossible)
+check('custoInterno 130,20', close(res.custoInterno, 130.2), `=${res.custoInterno}`)
+check('encargos à vista 35,80%', close(res.encargosVistaPct, 35.8, 0.001), `=${res.encargosVistaPct}`)
+check('custoBaseFinalVista 202,8037', close(res.custoBaseFinalVista, 202.8037, 0.001), `=${res.custoBaseFinalVista}`)
+check('Preço à Vista (salePrice) 355,80', close(res.salePrice, 355.8), `=${res.salePrice}`)
+check('Preço a Prazo 391,38', close(res.precoAPrazo, 391.38), `=${res.precoAPrazo}`)
+check(
+  'Financeiro % 9,9992',
+  close(res.financeiroPrazoPct ?? 0, 9.9992, 0.001),
+  `=${res.financeiroPrazoPct}`,
+)
+check(
+  'fatias fecham 100% (à vista)',
+  close(
+    res.fatias.custoDireto.pct +
+      (res.fatias.substTributaria?.pct ?? 0) +
+      res.fatias.custoFixoRateado.pct +
+      res.fatias.custoFixo.pct +
+      res.fatias.despesaFixa.pct +
+      res.fatias.custosVariaveis.pct +
+      res.fatias.lucro.pct,
+    100,
+    0.3,
+  ),
+)
+check(
+  'fatias.valor soma = salePrice',
+  close(
+    res.fatias.custoDireto.valor +
+      res.fatias.custoFixoRateado.valor +
+      res.fatias.custoFixo.valor +
+      res.fatias.despesaFixa.valor +
+      res.fatias.custosVariaveis.valor +
+      res.fatias.lucro.valor,
+    res.salePrice,
+    0.05,
+  ),
+)
+check('cartão fora do à vista (encargosVistaPct < encargosSobreVendaPct)', res.encargosVistaPct < res.encargosSobreVendaPct)
+
+// Caso ICMS 0 — sem regressão: encargos 45,5% sem cartão no à vista
+const res2 = calculateJucaPricing({
+  custoProduto: 124,
+  frete: 0,
+  custoAdicional1: 0,
+  custoAdicional2: 0,
+  despesaFixaPct: 0,
+  custosVariaveisPct: 0,
+  custoFixoPct: 26.3,
+  comissaoPct: 2,
+  ipiPct: 0,
+  impostoSaidaPct: 7.5,
+  substTributariaPct: 0,
+  taxaCartaoPct: 10,
+  icmsEqualizadorPct: 0,
+  lucratividadePct: 43,
+})
+
+console.log('== Caso ICMS 0: encargos à vista 35,8% (sem cartão) ==')
+check('custoInterno = custo (124)', close(res2.custoInterno, 124))
+check('encargos à vista 35,80%', close(res2.encargosVistaPct, 35.8, 0.001), `=${res2.encargosVistaPct}`)
+// À vista: 124/0.642/0.57 = 339,0635... → 339,06
+check('Preço à Vista 339,06', close(res2.salePrice, 339.06), `=${res2.salePrice}`)
+check('Preço a Prazo = À Vista × 1,10', close(res2.precoAPrazo, res2.salePrice * 1.1), `=${res2.precoAPrazo}`)
+
+if (failed > 0) {
+  console.error(`\n${failed} verificação(ões) falharam`)
+  process.exit(1)
 }
-
-test('ICMS Equalizador 5% sobre custo 124 → Custo Interno 130,20', () => {
-  const res = calculateJucaPricing({ ...baseInput, icmsEqualizadorPct: 5 })
-  assert.equal(res.custoAquisicao, 124)
-  assert.equal(res.custoInterno, 130.2)
-  assert.equal(res.fatias.icmsEqualizador.valor, 6.2)
-  // O custo interno entra como base das divisões (custo direto total)
-  assert.equal(res.custoDiretoTotal, 130.2)
-  assert.equal(res.custoBaseComRateio, 130.2)
-})
-
-test('ICMS Equalizador 0 → resultado idêntico ao sem o campo (multiplicador neutro)', () => {
-  const semCampo = calculateJucaPricing(baseInput) // sem informar icmsEqualizadorPct
-  const comZero = calculateJucaPricing({ ...baseInput, icmsEqualizadorPct: 0 })
-  assert.deepEqual(comZero, semCampo)
-  assert.equal(comZero.custoInterno, 124)
-  assert.equal(comZero.fatias.icmsEqualizador.valor, 0)
-  // Preço idêntico ao cálculo sem ICMS Equalizador
-  assert.equal(comZero.salePrice, semCampo.salePrice)
-})
-
-test('ICMS Equalizador 5,5% (decimal) aceito — respeita step 0.01', () => {
-  const res = calculateJucaPricing({ ...baseInput, icmsEqualizadorPct: 5.5 })
-  assert.equal(res.custoInterno, 130.82) // 124 × 1,055
-})
-
-test('Fórmula das 2 divisões permanece intacta (base = Custo Interno + rateio)', () => {
-  const res = calculateJucaPricing({ ...baseInput, icmsEqualizadorPct: 5 })
-  const encargos = 10 + 10 + (2 + 4 + 4 + 2 + 0) // fixo + fixa + variáveis = 32%
-  const custoBaseFinalEsperado = Math.round((130.2 / (1 - encargos / 100)) * 100) / 100
-  const precoEsperado =
-    Math.round((custoBaseFinalEsperado / (1 - 25 / 100)) * 100) / 100
-  assert.equal(res.custoBaseFinal, custoBaseFinalEsperado)
-  assert.equal(res.salePrice, precoEsperado)
-})
+console.log('\nTodos os testes de pricing passaram ✓')

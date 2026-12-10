@@ -26,6 +26,9 @@ interface PricingWaterfallProps {
   lucroUnitario: number
   lucroPct: number
   totalPct: number
+  taxaCartaoPct?: number
+  precoAPrazo?: number
+  financeiroPrazoPct?: number
   detalheVariaveis?: {
     cartao: { valor: number; pct: number }
     icms: { valor: number; pct: number }
@@ -60,6 +63,9 @@ export function PricingWaterfallCard({
   lucroUnitario,
   lucroPct,
   totalPct,
+  taxaCartaoPct = 0,
+  precoAPrazo,
+  financeiroPrazoPct,
   detalheVariaveis,
 }: PricingWaterfallProps) {
   const temSubstTributaria = substTributariaValor > 0
@@ -116,8 +122,21 @@ export function PricingWaterfallCard({
             Total: {totalPct.toFixed(1)}%
           </span>
         </div>
-        <span className="text-xs font-mono font-bold text-slate-900">
-          {formatCurrencyBRL(salePrice)}
+        <span className="text-right">
+          <span className="text-xs font-mono font-extrabold text-emerald-700 block">
+            À Vista: {formatCurrencyBRL(salePrice)}
+          </span>
+          {precoAPrazo !== undefined && (
+            <span className="text-[11px] font-mono text-slate-600 block">
+              A Prazo: {formatCurrencyBRL(precoAPrazo)}
+              {taxaCartaoPct > 0 ? ` (cartão ${taxaCartaoPct}%)` : ''}
+            </span>
+          )}
+          {financeiroPrazoPct !== undefined && financeiroPrazoPct > 0 && (
+            <span className="text-[10px] font-mono text-slate-500 block">
+              Financeiro: {financeiroPrazoPct.toFixed(4).replace('.', ',')}%
+            </span>
+          )}
         </span>
       </div>
 
@@ -125,7 +144,7 @@ export function PricingWaterfallCard({
       <div className="p-3 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-xl text-white shadow-xs space-y-2">
         <div className="flex items-center justify-between text-[11px]">
           <span className="font-bold uppercase tracking-wider text-slate-300">
-            Visão Consolidada: Todos os Custos vs. Lucro Líquido
+            Visão Consolidada: Todos os Custos vs. Lucro Líquido (à vista)
           </span>
           <span className="font-mono text-emerald-400 font-bold">
             100% = {formatCurrencyBRL(salePrice)}

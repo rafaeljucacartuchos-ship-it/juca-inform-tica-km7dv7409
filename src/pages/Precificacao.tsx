@@ -942,8 +942,9 @@ export default function Precificacao() {
       `Custos Variáveis (${res.custosVariaveisPct}%): ${formatCurrencyBRL(res.fatias.custosVariaveis.valor)}\n` +
       `=========================\n` +
       `CUSTO TOTAL DO PRODUTO (todos os custos): ${formatCurrencyBRL(res.custoTotalCompleto)} (${res.custoTotalCompletoPct}%)\n` +
-      `LUCRO LÍQUIDO: ${formatCurrencyBRL(res.lucroUnitario)} (${res.fatias.lucro.pct}%)\n` +
-      `PREÇO FINAL DE VENDA: ${formatCurrencyBRL(res.salePrice)} (100%)\n` +
+      `LUCRO LÍQUIDO (à vista): ${formatCurrencyBRL(res.lucroUnitario)} (${res.fatias.lucro.pct}%)\n` +
+      `PREÇO À VISTA: ${formatCurrencyBRL(res.salePrice)} (100%)\n` +
+      `PREÇO A PRAZO: ${formatCurrencyBRL(res.precoAPrazo)} (inclui cartão ${res.taxaCartaoPct}% — Financeiro ${(res.financeiroPrazoPct ?? 0).toFixed(4).replace('.', ',')}%)\n` +
       `Markup Multiplicador: ${res.markupMultiplicador}×`
 
     navigator.clipboard.writeText(text)
@@ -1691,11 +1692,11 @@ export default function Precificacao() {
                                   encargos e margem NUNCA são somados num divisor único */}
                               <div className="pt-1.5 flex items-center justify-between text-xs">
                                 <span className="text-slate-500">
-                                  Encargos s/ Venda (1ª divisão):
+                                  Encargos à vista (1ª divisão, sem cartão):
                                 </span>
                                 <span className="font-mono text-slate-700">
                                   {calcResult1?.isPossible
-                                    ? `${calcResult1.encargosSobreVendaPct.toFixed(1)}% → fator ${calcResult1.markupBasePct.toFixed(1)}`
+                                    ? `${calcResult1.encargosVistaPct.toFixed(2)}% → fator ${calcResult1.markupBasePct.toFixed(1)}`
                                     : '—'}
                                 </span>
                               </div>
@@ -1745,16 +1746,32 @@ export default function Precificacao() {
                 <CardContent className="pt-4 space-y-4">
                   {calcResult1?.isPossible ? (
                     <>
-                      {/* Destaque Principal do Preço */}
+                      {/* DSoft Parte 2: DOIS preços — À Vista (destaque) e A Prazo (secundário) */}
                       <div className="text-center py-3 bg-emerald-50/60 rounded-xl border border-emerald-100">
                         <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 block mb-1">
-                          Preço Sugerido (Encargos por dentro — DSoft)
+                          Preço à Vista (Encargos por dentro — DSoft)
                         </span>
                         <div className="text-3xl font-extrabold text-emerald-700 font-mono tabular-nums">
                           {formatCurrencyBRL(calcResult1.salePrice)}
                         </div>
-                        <p className="text-[11px] text-emerald-800 font-medium mt-1">
-                          Lucro líquido estimado:{' '}
+                        <div className="mt-2 pt-2 border-t border-emerald-200/60">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 block mb-0.5">
+                            Preço a Prazo
+                          </span>
+                          <div className="text-xl font-bold text-slate-800 font-mono tabular-nums">
+                            {formatCurrencyBRL(calcResult1.precoAPrazo)}
+                          </div>
+                          <p className="text-[11px] text-slate-600 mt-0.5">
+                            inclui cartão {calcResult1.taxaCartaoPct}% — Financeiro{' '}
+                            {(calcResult1.financeiroPrazoPct ?? 0).toLocaleString('pt-BR', {
+                              minimumFractionDigits: 4,
+                              maximumFractionDigits: 4,
+                            })}
+                            %
+                          </p>
+                        </div>
+                        <p className="text-[11px] text-emerald-800 font-medium mt-1.5">
+                          Lucro líquido estimado (à vista):{' '}
                           <strong className="font-mono">
                             {formatCurrencyBRL(calcResult1.lucroUnitario)}
                           </strong>{' '}
@@ -1767,14 +1784,23 @@ export default function Precificacao() {
                         <summary className="cursor-pointer text-sm font-semibold text-slate-700">
                           Ver composição detalhada do preço
                         </summary>
-                        {/* Método "por dentro" (DSoft): Custo Base Final = custo/(1−encargos);
-                            Preço = CBF/(1−margem) — encargos e margem NUNCA num divisor único */}
+                        {/* Método "por dentro" (DSoft): Custo Base Final = custo/(1−encargos_à_vista);
+                            Preço à Vista = CBF/(1−margem); A Prazo = À Vista × (1+cartão) */}
                         <div className="mt-3 p-2.5 rounded-lg bg-slate-50 border border-slate-200/70 grid grid-cols-2 gap-2 text-[11px]">
+                          <div className="col-span-2">
+                            <span className="text-slate-500 block">Custo:</span>
+                            <span className="font-mono font-bold text-slate-800">
+                              {formatCurrencyBRL(calcResult1.custoAquisicao)}
+                              {calcResult1.frete > 0 && (
+                                <> + frete {formatCurrencyBRL(calcResult1.frete)}</>
+                              )}
+                            </span>
+                          </div>
                           {calcResult1.icmsEqualizadorPct > 0 && (
                             <div className="col-span-2">
                               <span className="text-slate-500 block">
-                                Custo Interno — ICMS Equalizador ({calcResult1.icmsEqualizadorPct}
-                                %):
+                                × ICMS Equalizador ({calcResult1.icmsEqualizadorPct}%) → Custo
+                                Interno:
                               </span>
                               <span className="font-mono font-bold text-cyan-800">
                                 {formatCurrencyBRL(calcResult1.custoAquisicao)} × (1 +{' '}
@@ -1783,20 +1809,42 @@ export default function Precificacao() {
                               </span>
                             </div>
                           )}
-                          <div>
-                            <span className="text-slate-500 block">1ª divisão — Encargos:</span>
+                          <div className="col-span-2">
+                            <span className="text-slate-500 block">
+                              1ª divisão — ÷ (1 − encargos à vista{' '}
+                              {calcResult1.encargosVistaPct.toFixed(2)}%) → Custo Base Final:
+                            </span>
                             <span className="font-mono font-bold text-slate-800">
                               {formatCurrencyBRL(calcResult1.custoBaseComRateio)} ÷ (1 −{' '}
-                              {calcResult1.encargosSobreVendaPct.toFixed(1)}%) ={' '}
-                              {formatCurrencyBRL(calcResult1.custoBaseFinal)}
+                              {calcResult1.encargosVistaPct.toFixed(2)}%) ={' '}
+                              {formatCurrencyBRL(calcResult1.custoBaseFinalVista)}
                             </span>
+                            {calcResult1.otherChargesPct > 0 && (
+                              <span className="block text-[10px] text-amber-700 mt-0.5">
+                                inclui outros encargos não discriminados:{' '}
+                                {calcResult1.otherChargesPct.toFixed(2)}%
+                              </span>
+                            )}
                           </div>
-                          <div>
-                            <span className="text-slate-500 block">2ª divisão — Margem:</span>
-                            <span className="font-mono font-bold text-slate-800">
-                              {formatCurrencyBRL(calcResult1.custoBaseFinal)} ÷ (1 −{' '}
+                          <div className="col-span-2">
+                            <span className="text-slate-500 block">
+                              2ª divisão — ÷ (1 − margem {calcResult1.lucratividadePct.toFixed(1)}%)
+                              → Preço à Vista:
+                            </span>
+                            <span className="font-mono font-bold text-emerald-700">
+                              {formatCurrencyBRL(calcResult1.custoBaseFinalVista)} ÷ (1 −{' '}
                               {calcResult1.lucratividadePct.toFixed(1)}%) ={' '}
                               {formatCurrencyBRL(calcResult1.salePrice)}
+                            </span>
+                          </div>
+                          <div className="col-span-2">
+                            <span className="text-slate-500 block">
+                              × (1 + cartão {calcResult1.taxaCartaoPct}%) → Preço a Prazo:
+                            </span>
+                            <span className="font-mono font-bold text-slate-800">
+                              {formatCurrencyBRL(calcResult1.salePrice)} × (1 +{' '}
+                              {calcResult1.taxaCartaoPct}%) ={' '}
+                              {formatCurrencyBRL(calcResult1.precoAPrazo)}
                             </span>
                           </div>
                         </div>
@@ -1827,6 +1875,9 @@ export default function Precificacao() {
                             lucroPct={calcResult1.fatias.lucro.pct}
                             totalPct={calcResult1.fatias.totalPct}
                             detalheVariaveis={calcResult1.fatias.custosVariaveis.detalhe}
+                            taxaCartaoPct={calcResult1.taxaCartaoPct}
+                            precoAPrazo={calcResult1.precoAPrazo}
+                            financeiroPrazoPct={calcResult1.financeiroPrazoPct}
                           />
                         </div>
                       </details>
