@@ -64,6 +64,7 @@ import {
   DEFAULT_PAYMENT_METHODS_TAX,
 } from '@/services/pricing'
 import { formatCurrencyBRL } from '@/lib/dashboard-utils'
+import { APP_VERSION } from '@/lib/app-version'
 import { CompanyParamsCard } from '@/components/CompanyParamsCard'
 import { PricingWaterfallCard } from '@/components/PricingWaterfallCard'
 import { PaymentMethodsTableCard } from '@/components/PaymentMethodsTableCard'
@@ -136,6 +137,7 @@ export default function Precificacao() {
   const [ipiPct1, setIpiPct1] = useState('0')
   const [stIncluded1, setStIncluded1] = useState(false)
   const [substTributariaPct1, setSubstTributariaPct1] = useState('0')
+  const [icmsEqualizadorInput1, setIcmsEqualizadorInput1] = useState('0')
   const [variableExpensesTotal1, setVariableExpensesTotal1] = useState('14.0')
   const [marginInput1, setMarginInput1] = useState('25')
   const [calcResult1, setCalcResult1] = useState<PricingCalculationResult | null>(null)
@@ -211,6 +213,7 @@ export default function Precificacao() {
       if (d.freightInput1 !== undefined) setFreightInput1(d.freightInput1)
       if (typeof d.stIncluded1 === 'boolean') setStIncluded1(d.stIncluded1)
       if (d.substTributariaPct1 !== undefined) setSubstTributariaPct1(d.substTributariaPct1)
+      if (d.icmsEqualizadorInput1 !== undefined) setIcmsEqualizadorInput1(d.icmsEqualizadorInput1)
 
       // Modo 2
       if (d.costInput2 !== undefined) setCostInput2(d.costInput2)
@@ -512,9 +515,11 @@ export default function Precificacao() {
     const marg = String(params.lucratividade_desejada_pct)
     const frete = String(params.frete_padrao)
     const varTotal = String(params.custos_variaveis_pct)
+    const icmsEq = String(params.icms_equalizador_pct ?? 0)
 
     // Modo 1
     setCustoFixoPct1(cfPct)
+    setIcmsEqualizadorInput1(icmsEq)
     setFixedExpensesPct1(fPct)
     setCardTaxPct1(cTax)
     setIcmsPct1(icms)
@@ -621,6 +626,7 @@ export default function Precificacao() {
     const stPct = stIncluded1 ? 0 : parseFloat(substTributariaPct1.replace(',', '.')) || 0
     const marg = parseFloat(marginInput1.replace(',', '.')) || 0
     const overrideVar = parseFloat(variableExpensesTotal1.replace(',', '.'))
+    const icmsEq1 = parseFloat(icmsEqualizadorInput1.replace(',', '.')) || 0
 
     const res = calculateJucaPricing({
       custoProduto: rawCost,
@@ -630,7 +636,7 @@ export default function Precificacao() {
       custoAdicional1: add1,
       custoAdicional2: add2,
       substTributariaPct: stPct,
-      icmsEqualizadorPct: companyParams.icms_equalizador_pct,
+      icmsEqualizadorPct: icmsEq1,
       custoFixoRateado: 0,
       custoFixoPct: cfPct,
       despesaFixaPct: 0,
@@ -661,8 +667,7 @@ export default function Precificacao() {
     variableExpensesTotal1,
     marginInput1,
     cotacaoDolarAtiva,
-    companyParams.custo_fixo_rateado_unitario,
-    companyParams.icms_equalizador_pct,
+    icmsEqualizadorInput1,
   ])
 
   // -------------------------------------------------------------
@@ -1058,7 +1063,7 @@ export default function Precificacao() {
                   variant="outline"
                   className="border-indigo-200 bg-indigo-50 text-indigo-700 text-[10px] font-bold"
                 >
-                  v0.0.236
+                  v{APP_VERSION}
                 </Badge>{' '}
               </div>
               <p className="text-xs text-slate-500">
@@ -1675,6 +1680,32 @@ export default function Precificacao() {
                                       placeholder="0.0"
                                     />
                                   </div>
+                                  {/* DSoft: ICMS EQUALIZADOR — multiplicador do custo de compra
+                                      (Custo Interno = custo × (1 + %)); editável neste cálculo */}
+                                  <div className="space-y-1">
+                                    <Label className="text-[10px] font-bold text-cyan-900 flex items-center justify-between">
+                                      <span>ICMS Equalizador %</span>
+                                      <TooltipProvider>
+                                        <Tooltip>
+                                          <TooltipTrigger asChild>
+                                            <HelpCircle className="h-3 w-3 text-cyan-500 cursor-pointer" />
+                                          </TooltipTrigger>
+                                          <TooltipContent className="text-xs max-w-xs">
+                                            Percentual aplicado sobre o custo de compra: Custo
+                                            Interno = custo × (1 + %). Deve bater com o DSoft.
+                                          </TooltipContent>
+                                        </Tooltip>
+                                      </TooltipProvider>
+                                    </Label>
+                                    <Input
+                                      type="number"
+                                      step="0.1"
+                                      value={icmsEqualizadorInput1}
+                                      onChange={(e) => setIcmsEqualizadorInput1(e.target.value)}
+                                      className="h-8 font-mono text-xs font-bold text-cyan-900 bg-cyan-50/60 border-cyan-300"
+                                      placeholder="0.0"
+                                    />
+                                  </div>
                                 </div>
                               </div>
                               {/* Resumo do Markup Divisor */}
@@ -1823,6 +1854,32 @@ export default function Precificacao() {
                               <span className="block text-[10px] text-amber-700 mt-0.5">
                                 inclui outros encargos não discriminados:{' '}
                                 {calcResult1.otherChargesPct.toFixed(2)}%
+                              </span>
+                            )}
+                            <span className="block text-[10px] text-slate-600 mt-1">
+                              Encargos à vista = Custo Fixo {calcResult1.custoFixoPct}% + Imposto
+                              Saída {calcResult1.impostoSaidaPct}% + Comissão{' '}
+                              {calcResult1.comissaoPct}%
+                              {calcResult1.icmsPct > 0
+                                ? ` + ICMS/Simples ${calcResult1.icmsPct}%`
+                                : ''}
+                              {calcResult1.ipiPct > 0 ? ` + IPI ${calcResult1.ipiPct}%` : ''} —
+                              cartão ({calcResult1.taxaCartaoPct}%) entra só no Preço a Prazo.
+                            </span>
+                            {calcResult1.icmsEqualizadorPct > 0 && (
+                              <span className="block text-[10px] text-cyan-800 mt-0.5">
+                                ICMS Equalizador {calcResult1.icmsEqualizadorPct}% aplicado sobre a
+                                compra: Custo Interno ={' '}
+                                {formatCurrencyBRL(calcResult1.custoAquisicao)} × (1 +{' '}
+                                {calcResult1.icmsEqualizadorPct}%) ={' '}
+                                {formatCurrencyBRL(calcResult1.custoInterno)}
+                              </span>
+                            )}
+                            {calcResult1.otherChargesPct > 0 && (
+                              <span className="block text-[10px] text-amber-700 mt-0.5">
+                                Outros encargos no à vista: {calcResult1.otherChargesPct.toFixed(2)}
+                                % — confira os parâmetros da empresa (não faz parte da fórmula DSoft
+                                de 2 divisões).
                               </span>
                             )}
                           </div>
