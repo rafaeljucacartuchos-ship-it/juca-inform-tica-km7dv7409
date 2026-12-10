@@ -575,6 +575,13 @@ export interface PricingCalculationResult {
   custoBaseFinal: number // Custo Base Final (1ª divisão): custo_base_com_rateio / (1 − encargos)
   precoAVistaPct: number // fator líquido da 2ª divisão = 100 − lucratividade% (ex: 57)
 
+  // DSoft Parte 2: separação Preço à Vista x Preço a Prazo
+  encargosVistaPct: number // encargos da 1ª divisão do À VISTA = encargos_totais% − taxa_cartao%
+  custoBaseFinalVista: number // CBF à vista = custo_base_com_rateio / (1 − encargosVista%)
+  precoAVista: number // Preço à Vista = CBF_vista / (1 − margem) — taxa de cartão NÃO entra
+  precoAPrazo: number // Preço a Prazo = Preço à Vista × (1 + taxa_cartao%)
+  acrescimoPrazoValor: number // diferença R$ entre a prazo e à vista
+
   // Resultado
   salePrice: number
   lucroUnitario: number
@@ -751,8 +758,15 @@ export function calculateJucaPricing(input: PricingInputData): PricingCalculatio
       custosVariaveisPct,
       lucratividadePct,
       encargosSobreVendaPct,
+      encargosVistaPct:
+        Math.round((custoFixoPct + despesaFixaPct + custosVariaveisPct - taxaCartaoPct) * 100) /
+        100,
       markupBasePct: fatorBasePct,
       custoBaseFinal: 0,
+      custoBaseFinalVista: 0,
+      precoAVista: 0,
+      precoAPrazo: 0,
+      acrescimoPrazoValor: 0,
       precoAVistaPct,
       markupDivisor: 0,
       markupMultiplicador: 0,
@@ -804,6 +818,20 @@ export function calculateJucaPricing(input: PricingInputData): PricingCalculatio
   // 2ª divisão: margem líquida desejada sobre o preço final
   const rawSalePrice = custoBaseFinal / divisorMargemDecimal
   const salePrice = Math.round(rawSalePrice * 100) / 100
+
+  // DSoft Parte 2: Preço à Vista x Preço a Prazo.
+  // No DSoft a taxa de cartão NÃO entra no Preço à Vista — só no a Prazo, como
+  // acréscimo multiplicador sobre o à vista (a fórmula das 2 divisões permanece intacta:
+  // à vista = custoBaseComRateio / (1 - encargos_sem_cartão) / (1 - margem)).
+  const encargosVistaPct =
+    Math.round((custoFixoPct + despesaFixaPct + custosVariaveisPct - taxaCartaoPct) * 100) / 100
+  const divisorVistaDecimal = (100 - encargosVistaPct) / 100
+  const custoBaseFinalVistaRaw = custoBaseComRateio / divisorVistaDecimal
+  const precoAVistaRaw = custoBaseFinalVistaRaw / divisorMargemDecimal
+  const precoAVista = Math.round(precoAVistaRaw * 100) / 100
+  const custoBaseFinalVista = Math.round(custoBaseFinalVistaRaw * 100) / 100
+  const precoAPrazo = Math.round(precoAVista * (1 + taxaCartaoPct / 100) * 100) / 100
+  const acrescimoPrazoValor = Math.round((precoAPrazo - precoAVista) * 100) / 100
 
   // Cálculo das fatias em R$ — no método "por dentro" (DSoft), os encargos incidem sobre
   // o Custo Base Final (base da 1ª divisão), e o lucro é margem% do preço final.
@@ -907,8 +935,13 @@ export function calculateJucaPricing(input: PricingInputData): PricingCalculatio
     custosVariaveisPct,
     lucratividadePct,
     encargosSobreVendaPct,
+    encargosVistaPct,
     markupBasePct: Math.round(fatorBasePct * 10) / 10,
     custoBaseFinal,
+    custoBaseFinalVista,
+    precoAVista,
+    precoAPrazo,
+    acrescimoPrazoValor,
     precoAVistaPct: Math.round(precoAVistaPct * 10) / 10,
     markupDivisor: Math.round(markupDivisor * 1000) / 1000,
     markupMultiplicador: Math.round(markupDivisor * 100) / 100,
